@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+:root { color-scheme: light; --ink:#101d34; --muted:#52627a; --line:#dce4ee; --canvas:#f4f7fb; }
+body { margin:0; background:var(--canvas); color:var(--ink); font-family:Inter,Arial,sans-serif; font-size:15px; }
+h1,h2,h3 { font-weight:700; letter-spacing:-0.025em; }
+h1 { font-size:clamp(1.85rem,4vw,2.65rem); line-height:1.1; }
+h2 { font-size:1.25rem; }
+h3 { font-size:1.06rem; }
+a { text-underline-offset:3px; }
+button:not(:disabled),summary { cursor:pointer; }
+:focus-visible { outline:2px solid #1858d5; outline-offset:3px; }
+.panel { border:1px solid var(--line); border-radius:14px; background:white; padding:clamp(1rem,3vw,1.65rem); box-shadow:0 1px 2px #14244708; }
+.field { display:block; width:100%; min-height:42px; padding:8px 11px; border:1px solid #bac9da; border-radius:7px; background:white; color:var(--ink); }
+label { font-weight:600; font-size:.88rem; }
+label > .field { margin-top:5px; }
+.muted { color:var(--muted); }
+table { width:100%; text-align:left; }
+th,td { border-bottom:1px solid var(--line); padding:.68rem .72rem; vertical-align:top; min-width:95px; overflow-wrap:anywhere; }
+th { font-size:.8rem; background:#f0f4f9; }
+td { font-size:.88rem; }
+tbody tr:last-child td {border-bottom:0;}
+.pill { display:inline-block; padding:.2rem .56rem; border-radius:20px; background:#eaf0fa; color:#234678; white-space:nowrap; font-size:.78rem; font-weight:700; }
+.pill[data-status="Paid"],.pill[data-status="verified"],.pill[data-status="Active"] { background:#e1f4ea; color:#116039; }
+.pill[data-status="Overdue"],.pill[data-status="Cancelled"],.pill[data-status="void"] { background:#fce8e9; color:#952e38; }
+.pill[data-status="pending"],.pill[data-status="Pending verification"],.pill[data-status="Partially paid"] { background:#fff0cd; color:#78530b; }
+@media print { [data-no-print] { display:none!important; } body { background:white; } .panel { border:0; box-shadow:none; padding:0; } tr { break-inside:avoid; } }
