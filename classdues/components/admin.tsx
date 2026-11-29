@@ -349,6 +349,8 @@ function ImportStudents({session}:{session:string}) {
   const router = useRouter();
   const [file,setFile] = useState<File>();
   const [busy,setBusy] = useState(false);
+  const [isOpen,setIsOpen] = useState(false);
+  const [refreshPending,setRefreshPending] = useState(false);
   const [result,setResult] = useState<{name:string;matric:string;code:string;error:string}[]>([]);
   const [error,setError] = useState('');
   async function submit() {
@@ -375,18 +377,28 @@ function ImportStudents({session}:{session:string}) {
           email:row[index(['email'])] || '',phone:row[index(['phone'])] || ''}).catch(()=>({error:'Connection failed.',code:undefined}));
         outcomes.push({name,matric,code:response.code || '',error:response.error || ''});
         setResult([...outcomes]);
+        setIsOpen(true);
       }
-      router.refresh();
+      setRefreshPending(true);
     } catch (failure) {setError(failure instanceof Error?failure.message:'Could not import this file.');}
     finally {setBusy(false);}
   }
-  return <details className="rounded-lg border border-slate-200 p-3"><summary className="font-semibold">Import students</summary>
+  return <details className="rounded-lg border border-slate-200 p-3" open={isOpen} onToggle={event=>{
+    const nextOpen = event.currentTarget.open;
+    setIsOpen(nextOpen);
+    if (!nextOpen && refreshPending) { setRefreshPending(false); router.refresh(); }
+  }}><summary className="font-semibold" onClick={event=>{if (result.length && refreshPending) event.preventDefault();}}>Import students</summary>
     <p className="muted my-2 text-sm">Use a CSV or XLSX with Name and Matriculation columns. Email and Phone are optional.</p>
     <Input aria-label="Student import file" type="file" accept=".csv,.xlsx" disabled={busy} onChange={event=>setFile(event.target.files?.[0])}/>
-    <Button className="my-2" disabled={!file||busy} onClick={()=>void submit()}>{busy?`Importing · ${result.length} processed`:'Import students'}</Button>
+    <Button type="button" className="my-2" disabled={!file||busy} onClick={()=>void submit()}>{busy?`Importing · ${result.length} processed`:'Import students'}</Button>
     {error&&<p role="alert" className="text-red-800">{error}</p>}
-    {result.length>0&&<div className="grid gap-2"><p role="status">Keep new access codes private. {result.filter(item=>item.code).length} students registered.</p>
+    {result.length>0&&<div className="grid gap-2"><p role="status">Keep new access codes private. {result.filter(item=>item.code).length} students registered. Copy the codes before closing this section.</p>
       <DataTable label="import results" rows={result} columns={[{accessorKey:'name',header:'Name'},{accessorKey:'matric',header:'Matriculation'},
-        {accessorKey:'code',header:'Access code'},{accessorKey:'error',header:'Error'}]}/></div>}
+        {accessorKey:'code',header:'Access code'},{accessorKey:'error',header:'Error'}]}/>
+      <Button type="button" variant="outline" className="justify-self-start" onClick={()=>{
+        setIsOpen(false);
+        if (refreshPending) { setRefreshPending(false); router.refresh(); }
+      }}>Done and refresh student list</Button>
+    </div>}
   </details>;
 }
