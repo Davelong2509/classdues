@@ -8,11 +8,14 @@ export function Brand({name='ClassDues',institution='',logo=''}:{name?:string;in
     <span><strong className="block text-lg leading-tight">{name}</strong>{institution && <span className="text-xs opacity-80">{institution}</span>}</span>
   </Link>;
 }
-export function PublicHeader({name,institution,logo}:{name?:string;institution?:string;logo?:string}) {
+export function PublicHeader({name,institution,logo,showLookup=false}:{name?:string;institution?:string;logo?:string;showLookup?:boolean}) {
   return <header className="border-b border-slate-200 bg-white" data-no-print>
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4">
       <Brand name={name} institution={institution} logo={logo}/>
-      <Link href="/admin" className="flex items-center gap-2 text-sm font-semibold text-blue-800"><LockKeyhole size={15}/> Admin sign-in</Link>
+      <nav className="flex items-center gap-4">
+        {showLookup && <Link href="/lookup" className="text-xs font-semibold text-slate-600 hover:text-blue-800 sm:text-sm">Student lookup</Link>}
+        <Link href="/admin" className="flex items-center gap-2 text-sm font-semibold text-blue-800"><LockKeyhole size={15}/> Admin login</Link>
+      </nav>
     </div>
   </header>;
 }

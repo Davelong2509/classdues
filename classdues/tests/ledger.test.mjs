@@ -24,6 +24,7 @@ test('ClassDues migration and financial workflow',async t=>{
     insert into auth.users values('${admin}'),('${nonAdmin}');
   `);
   await db.exec(await readFile(new URL('../supabase/migrations/202611160001_classdues.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/202611290001_public_dashboard.sql',import.meta.url),'utf8'));
   await db.query('insert into public.administrators values ($1)',[admin]);
   async function role(name,user='') {
     await db.exec('reset role');
@@ -33,6 +34,7 @@ test('ClassDues migration and financial workflow',async t=>{
   const write = async (operation,data) => (await db.query('select public.classdues_write($1,$2) as result',[operation,data])).rows[0].result;
   const snapshot = async () => (await db.query('select public.classdues_snapshot() as result')).rows[0].result;
   const lookup = async (reference,code,client=randomUUID()) => (await db.query('select public.classdues_lookup($1,$2,$3) as result',[reference,code,client])).rows[0].result;
+  const publicDashboard = async () => (await db.query('select public.classdues_public_dashboard() as result')).rows[0].result;
   const sid = randomUUID();
   const secondSession = randomUUID();
   const first = randomUUID();
@@ -127,6 +129,27 @@ test('ClassDues migration and financial workflow',async t=>{
     assert.equal(data.months.find(item=>item.student_id===newcomer&&item.month===future).expected,50000);
     assert.equal(data.months.find(item=>item.student_id===newcomer&&item.month==='2029-02-01').expected,75000);
     assert.equal(data.months.find(item=>item.student_id===first&&item.month==='2025-01-01').paid,50000);
+  });
+
+  await t.test('public dashboard shows the active class roster without exposing private student details',async ()=>{
+    await role('anon');
+    const data = await publicDashboard();
+    assert.equal(data.session.name,'Current session');
+    assert.equal(data.session.months_total,48);
+    assert.equal(data.summary.total_students,1);
+    assert.equal(data.summary.total_paid_amount,50000);
+    assert.equal(data.students.length,1);
+    assert.equal(data.students[0].name,'Returning student');
+    assert.equal(data.students[0].months_completed,1);
+    assert.equal(data.students[0].months_total,48);
+    assert.equal(data.students[0].status,'Partially paid');
+    assert.ok(data.students[0].remaining_amount>0);
+    assert.ok(data.students[0].progress>0 && data.students[0].progress<100);
+    assert.equal('matric' in data.students[0],false);
+    assert.equal('email' in data.students[0],false);
+    assert.equal('phone' in data.students[0],false);
+    assert.equal('code_hash' in data.students[0],false);
+    await assert.rejects(db.query('select name from public.students'),/permission denied/);
   });
 
   await t.test('student lookup isolates records, supports historical matric and rate limits misses',async ()=>{

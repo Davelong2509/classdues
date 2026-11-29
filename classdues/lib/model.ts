@@ -23,3 +23,24 @@ export function monthStatus(month:Month,today:string) {
 
 export const expenseCategories = ['Class events','Academic activities','Welfare','Transportation','Printing and stationery','Emergency expenses','Administrative expenses','Other expenses'] as const;
 export const incomeCategories = ['Other income','Opening balance'] as const;
+
+export type PublicStudentProgress = {
+  id:string;
+  name:string;
+  paid_amount:number;
+  expected_amount:number;
+  pending_amount:number;
+  remaining_amount:number;
+  months_completed:number;
+  months_total:number;
+  progress:number;
+  status:'Completed'|'Partially paid'|'Pending verification'|'Unpaid';
+};
+export type PublicDashboardSnapshot = {
+  today:string;
+  settings:Pick<Settings,'class_name'|'institution'|'contact'|'logo'>;
+  session:{id:string;name:string;starts:string;ends:string;monthly_rate:number;months_total:number}|null;
+  summary:{total_students:number;completed_students:number;total_expected_amount:number;total_paid_amount:number;
+    total_pending_amount:number;total_outstanding_amount:number;overall_progress:number};
+  students:PublicStudentProgress[];
+};
