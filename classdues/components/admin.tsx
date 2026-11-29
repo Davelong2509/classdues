@@ -4,6 +4,7 @@ import { useMemo,useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Banknote, CalendarDays, ClipboardList, FileBarChart2, LayoutDashboard, LogOut, Settings2, Users, Wallet } from 'lucide-react';
 import { mutate, signOut } from '@/app/actions';
+import { ACCESS_CODE_SESSION_KEY, type GeneratedAccessCode, type GeneratedAccessCodePayload } from '@/lib/access-code';
 import { dueBalance, expenseCategories, incomeCategories, money, monthName, monthStatus, sum, type Entry, type Snapshot, type Student } from '@/lib/model';
 import { Brand } from './brand';
 import { Chart } from './charts';
@@ -28,8 +29,8 @@ const sessionFields = [field('name','Session name'),field('starts','Start date',
 const studentFields = [field('name','Full name'),field('matric','Matriculation number'),field('email','Email','email',true),field('phone','Phone','tel',true)];
 const pill = (value:string) => <span className="pill" data-status={value}>{value}</span>;
 
-export function Admin({data,email}:{data:Snapshot;email:string}) {
-  const [tab,setTab] = useState<Tab>(data.sessions.length?'Overview':'Settings');
+export function Admin({data,email,initialTab}:{data:Snapshot;email:string;initialTab?:Tab}) {
+  const [tab,setTab] = useState<Tab>(data.sessions.length?(initialTab || 'Overview'):'Settings');
   const [sessionId,setSession] = useState('');
   const active = data.sessions.find(session=>session.starts<=data.today&&session.ends>=data.today) ?? data.sessions[0];
   const session = data.sessions.find(item=>item.id===sessionId) ?? active;
@@ -199,7 +200,7 @@ export function Admin({data,email}:{data:Snapshot;email:string}) {
                 <ExportButtons title={`Payment statement - ${item.name}`} rows={history.map(payment=>({Date:payment.paid_on,Reference:payment.reference,Amount_NGN:payment.amount/100,Type:payment.campaign_id?'Contribution':'Dues'}))}/>
                 <Editor title="Update student" operation="student" fields={[...studentFields,field('active','Active student','checkbox')]}
                   defaults={{id:item.id,session:item.session_id,name:item.name,matric:item.matric,email:item.email||'',phone:item.phone||'',active:item.active}}/>
-                <Editor title="Reset access code" operation="reset" defaults={{id:item.id}} fields={[]} confirm/>
+                <Editor title="Reset access code" operation="reset" defaults={{id:item.id}} codeStudent={{name:item.name,matric:item.matric}} fields={[]} confirm/>
               </details>;
             }},
           ]}/>
@@ -349,8 +350,11 @@ function ImportStudents({session}:{session:string}) {
   const router = useRouter();
   const [file,setFile] = useState<File>();
   const [busy,setBusy] = useState(false);
+  const [isOpen,setIsOpen] = useState(false);
+  const [refreshPending,setRefreshPending] = useState(false);
   const [result,setResult] = useState<{name:string;matric:string;code:string;error:string}[]>([]);
   const [error,setError] = useState('');
+
   async function submit() {
     if (!file || !window.confirm('Import students into this academic session?')) return;
     setBusy(true);
@@ -367,26 +371,58 @@ function ImportStudents({session}:{session:string}) {
       const populated = rows.filter(row=>row.some(value=>value.trim()));
       if (populated.length>500) throw new Error('Import up to 500 students per file.');
       if (!populated.length) throw new Error('No student rows were found.');
-      const outcomes = [];
+
+      const outcomes:{name:string;matric:string;code:string;error:string}[] = [];
       for (const row of populated) {
         const name = row[nameAt] || '';
         const matric = row[matricAt] || '';
         const response = await mutate('student',{id:crypto.randomUUID(),session,name,matric,active:true,
           email:row[index(['email'])] || '',phone:row[index(['phone'])] || ''}).catch(()=>({error:'Connection failed.',code:undefined}));
         outcomes.push({name,matric,code:response.code || '',error:response.error || ''});
-        setResult([...outcomes]);
       }
-      router.refresh();
-    } catch (failure) {setError(failure instanceof Error?failure.message:'Could not import this file.');}
-    finally {setBusy(false);}
+
+      const generated:GeneratedAccessCode[] = outcomes.filter(item=>item.code).map(item=>({
+        code:item.code,studentName:item.name,matric:item.matric,action:'Student registered',
+      }));
+      if (generated.length) {
+        const payload:GeneratedAccessCodePayload = {
+          codes:generated,
+          summary:{imported:generated.length,failed:outcomes.length-generated.length},
+        };
+        try {
+          window.sessionStorage.setItem(ACCESS_CODE_SESSION_KEY,JSON.stringify(payload));
+          window.location.assign('/admin/access-code');
+          return;
+        } catch {
+          setError('The secure access-code page could not be opened. Keep this section open and copy the generated codes from the results below.');
+        }
+      }
+      setResult(outcomes);
+      setIsOpen(true);
+      setRefreshPending(true);
+    } catch (failure) {
+      setError(failure instanceof Error?failure.message:'Could not import this file.');
+    } finally {
+      setBusy(false);
+    }
   }
-  return <details className="rounded-lg border border-slate-200 p-3"><summary className="font-semibold">Import students</summary>
+
+  return <details className="rounded-lg border border-slate-200 p-3" open={isOpen} onToggle={event=>{
+    const nextOpen = event.currentTarget.open;
+    setIsOpen(nextOpen);
+    if (!nextOpen && refreshPending) { setRefreshPending(false); router.refresh(); }
+  }}><summary className="font-semibold" onClick={event=>{if (result.length && refreshPending) event.preventDefault();}}>Import students</summary>
     <p className="muted my-2 text-sm">Use a CSV or XLSX with Name and Matriculation columns. Email and Phone are optional.</p>
     <Input aria-label="Student import file" type="file" accept=".csv,.xlsx" disabled={busy} onChange={event=>setFile(event.target.files?.[0])}/>
-    <Button className="my-2" disabled={!file||busy} onClick={()=>void submit()}>{busy?`Importing · ${result.length} processed`:'Import students'}</Button>
+    <Button type="button" className="my-2" disabled={!file||busy} onClick={()=>void submit()}>{busy?`Importing · ${result.length} processed`:'Import students'}</Button>
     {error&&<p role="alert" className="text-red-800">{error}</p>}
-    {result.length>0&&<div className="grid gap-2"><p role="status">Keep new access codes private. {result.filter(item=>item.code).length} students registered.</p>
+    {result.length>0&&<div className="grid gap-2"><p role="status">Keep new access codes private. {result.filter(item=>item.code).length} students registered. Copy the codes before closing this section.</p>
       <DataTable label="import results" rows={result} columns={[{accessorKey:'name',header:'Name'},{accessorKey:'matric',header:'Matriculation'},
-        {accessorKey:'code',header:'Access code'},{accessorKey:'error',header:'Error'}]}/></div>}
+        {accessorKey:'code',header:'Access code'},{accessorKey:'error',header:'Error'}]}/>
+      <Button type="button" variant="outline" className="justify-self-start" onClick={()=>{
+        setIsOpen(false);
+        if (refreshPending) { setRefreshPending(false); router.refresh(); }
+      }}>Done and refresh student list</Button>
+    </div>}
   </details>;
 }

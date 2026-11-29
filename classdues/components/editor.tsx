@@ -4,20 +4,24 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { mutate } from '@/app/actions';
+import { ACCESS_CODE_SESSION_KEY, type GeneratedAccessCode, type GeneratedAccessCodePayload } from '@/lib/access-code';
 import { schemas, type Operation } from '@/lib/validation';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
 export type Field = {name:string; label:string; type?:string; options?:[string,string][]; optional?:boolean};
 type Values = Record<string,string|boolean>;
-export function Editor({title,operation,fields,defaults={},children,confirm=false,initiallyOpen=false}:{
-  title:string; operation:Operation; fields:Field[]; defaults?:Values; children?:ReactNode; confirm?:boolean; initiallyOpen?:boolean;
+
+export function Editor({title,operation,fields,defaults={},children,confirm=false,initiallyOpen=false,codeStudent}:{
+  title:string; operation:Operation; fields:Field[]; defaults?:Values; children?:ReactNode; confirm?:boolean; initiallyOpen?:boolean; codeStudent?:{name:string;matric:string};
 }) {
   const router = useRouter();
   const [key,setKey] = useState('');
-  const [feedback,setFeedback] = useState<{error?:string;code?:string;ok?:boolean}>({});
+  const [isOpen,setIsOpen] = useState(initiallyOpen);
+  const [feedback,setFeedback] = useState<{error?:string;ok?:boolean}>({});
   const {register,handleSubmit,reset,formState} = useForm<Values>({defaultValues:defaults});
-  return <details className="rounded-lg border border-slate-200 bg-white p-3" open={initiallyOpen || undefined}>
+
+  return <details className="rounded-lg border border-slate-200 bg-white p-3" open={isOpen} onToggle={event=>setIsOpen(event.currentTarget.open)}>
     <summary className="font-semibold">{title}</summary>
     <form className="mt-3 grid gap-3" onSubmit={event=>{
       const element = event.currentTarget;
@@ -25,6 +29,7 @@ export function Editor({title,operation,fields,defaults={},children,confirm=fals
       const attachment = element.querySelector<HTMLInputElement>('input[type="file"]');
       const file = attachment?.files?.[0];
       if (file) form.set('attachment',file);
+
       void handleSubmit(async input=>{
         if (confirm && !window.confirm(`Confirm ${title.toLowerCase()}?`)) return;
         const id = defaults.id || key || crypto.randomUUID();
@@ -38,8 +43,35 @@ export function Editor({title,operation,fields,defaults={},children,confirm=fals
           setFeedback({error:parsed.error.issues.map(issue=>`${fields.find(field=>field.name===issue.path[0])?.label || String(issue.path[0])} — ${issue.message}`).join(' ')});
           return;
         }
+
         try {
           const result = await mutate(operation,values,form.has('attachment')?form:undefined);
+
+          if (result.ok && result.code) {
+            const accessCode:GeneratedAccessCode = {
+              code:result.code,
+              studentName:codeStudent?.name || String(values.name || ''),
+              matric:codeStudent?.matric || String(values.matric || ''),
+              action:operation==='reset'?'Access code reset':'Student registered',
+            };
+            const payload:GeneratedAccessCodePayload = {codes:[accessCode]};
+
+            try {
+              // Store the one-time code only in this browser tab, then perform a
+              // full document navigation so no nested student/profile state can
+              // collapse or unmount the code display.
+              window.sessionStorage.setItem(ACCESS_CODE_SESSION_KEY,JSON.stringify(payload));
+              window.location.assign('/admin/access-code');
+              return;
+            } catch {
+              // A rare storage-restricted browser still gets a direct copy prompt;
+              // never fall back to rendering the code inside the collapsible profile.
+              window.prompt('Your browser blocked the secure code page. Copy this new access code now:',result.code);
+              setFeedback({error:'The secure access-code page could not be opened. If you did not copy the code from the prompt, generate a new code and try again.'});
+              return;
+            }
+          }
+
           setFeedback(result);
           if (result.ok) {
             setKey('');
@@ -47,7 +79,9 @@ export function Editor({title,operation,fields,defaults={},children,confirm=fals
             if (attachment) attachment.value = '';
             router.refresh();
           }
-        } catch { setFeedback({error:'The request could not be completed. Check the connection and retry.'}); }
+        } catch {
+          setFeedback({error:'The request could not be completed. Check the connection and retry.'});
+        }
       })(event);
     }}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -63,8 +97,7 @@ export function Editor({title,operation,fields,defaults={},children,confirm=fals
       </div>
       {children}
       {feedback.error && <p role="alert" className="text-sm text-red-800">{feedback.error}</p>}
-      {feedback.ok && <p role="status" className="text-sm font-medium text-green-800">{feedback.code ?
-        <>Saved. Copy the access code and give it privately to the student. <code className="block select-all py-1">{feedback.code}</code></> : 'Saved successfully.'}</p>}
+      {feedback.ok && <p role="status" className="text-sm font-medium text-green-800">Saved successfully.</p>}
       <Button className="justify-self-start" variant={confirm?'destructive':'default'} disabled={formState.isSubmitting}>
         {formState.isSubmitting?'Saving…':title}
       </Button>

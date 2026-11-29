@@ -46,8 +46,11 @@ Past transactions retain the author UUID for the audit trail.
 - **Overview** shows student status, session balance, collections, expenditure,
   charts and recent transactions.
 - **Students** supports registration, editing, deactivation, CSV/XLSX import,
-  exports, payment profiles and resetting access codes. Give generated codes
-  privately to students. A reset replaces the previous code.
+  exports, payment profiles and resetting access codes. Newly generated codes
+  open on a separate administrator-only `/admin/access-code` page, outside the
+  collapsible student profile. Codes stay in the current browser tab until Done
+  is clicked; a reset replaces the previous code. Bulk-import codes use the same
+  page so they can be copied without relying on an expandable panel.
 - **Monthly dues** allocates one payment across the earliest unpaid months by
   default. A selected start month overrides where allocation begins. Pending
   payments reserve allocations. Verification posts the matching income.

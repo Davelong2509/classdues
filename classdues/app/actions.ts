@@ -50,7 +50,12 @@ export async function mutate(operation:Operation,input:unknown,form?:FormData): 
     if (error.code==='P0001') return {error:error.message};
     return {error:'The record could not be saved. Check your entries and try again.'};
   }
-  revalidatePath('/admin');
+  // A one-time access code must remain visible until the administrator copies it.
+  // Revalidating /admin here would refresh the student table and can collapse the
+  // expanded student profile before the code is copied. The Editor refreshes the
+  // page after the administrator clicks Done when a new student was registered.
+  const code = typeof data?.code === 'string' ? data.code : undefined;
+  if (!code) revalidatePath('/admin');
   if (operation==='settings') revalidatePath('/');
-  return {ok:true,code:data?.code};
+  return {ok:true,code};
 }
