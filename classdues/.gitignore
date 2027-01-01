@@ -5,3 +5,7 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 .vercel/
+
+*.admins.env
+*.zip
+*.jsonl

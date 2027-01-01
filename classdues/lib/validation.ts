@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {expenseCategories,incomeCategories} from './model';
+import {expenseCategories,incomeCategories} from './categories';
 
 const text = z.string().trim().min(1).max(160);
 const note = z.string().trim().max(1500);
