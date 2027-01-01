@@ -1,45 +1,59 @@
 # ClassDues
 
 ClassDues manages class dues, special contributions, expenditures and financial
-records in Nigerian naira. The public landing page is a shared, live class payment
-dashboard. It shows the active academic session, each active student's verified
-dues progress, completed months and outstanding balance. Individual statements
-remain available at `/lookup`. Administrators sign in at `/admin`.
+records in Nigerian naira, using Next.js and **Convex**. The public class progress
+dashboard is at `/`, private student statements at `/lookup`, and the
+administrator dashboard at `/admin`.
 
-## Run locally
+## Local setup
 
-Use Node.js 24 and a Supabase project. A local Supabase CLI project is also supported
-on a machine with Docker.
+Use Node.js 24.
 
-1. Run `npm ci`.
-2. Apply every SQL migration in `supabase/migrations` in filename order. For a
-   hosted project, link it with the Supabase CLI and run `supabase db push`. For
-   local Supabase, run `supabase start` followed by `supabase db reset` on the
-   new local project.
-3. Copy `.env.example` to `.env.local`. Set the project URL and publishable key
-   using Supabase project settings. Set `SUPABASE_SECRET_KEY` to the server-side
-   Supabase secret key, or to the local service-role key for CLI development.
-   Generate `LOOKUP_RATE_LIMIT_SECRET` with `openssl rand -hex 32`. Keep both
-   secrets out of Git, client code and public environment variables.
-4. Create the initial administrator as described below.
-5. Run `npm run dev` and open `http://localhost:3000`. Sign in at `/admin`,
-   set the class identity and create the first academic session. A new session
-   defaults to ₦500 per month.
-
-## Initial administrator
-
-Disable public sign-ups in Supabase Auth settings. Create a confirmed administrator
-account with a password through **Authentication → Users**. Copy that user's UUID and
-run this in the Supabase SQL Editor, substituting the actual UUID.
-
-```sql
-insert into public.administrators (user_id)
-values ('REPLACE_WITH_AUTH_USER_UUID');
+```bash
+cd classdues  # from the repository root
+npm ci
+cp .env.example .env.local
+npx convex dev
 ```
 
-Supabase Auth manages the password. Add other approved administrators through the
-same process. To revoke access, remove that UUID from `public.administrators`.
-Past transactions retain the author UUID for the audit trail.
+Sign in to Convex and create or link a ClassDues development project. The CLI
+sets `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_DEPLOYMENT` in your local environment.
+Keep the Convex dev process running. In a separate terminal:
+
+1. Generate three independent 32-byte random secrets with `openssl rand -hex 32`.
+2. Set `CLASSDUES_SERVICE_SECRET` to the same value in `.env.local` **and**
+   the linked Convex deployment (run `npx convex env set CLASSDUES_SERVICE_SECRET`
+   and enter the value when prompted, or use the dashboard).
+3. Set `CLASSDUES_SESSION_SECRET` and `LOOKUP_RATE_LIMIT_SECRET` in
+   `.env.local` only. Never expose them in a public env variable or commit them.
+4. Configure an administrator as below.
+5. Run `npm run dev` and open http://localhost:3000/admin. On a fresh database,
+   set the class identity and create the first academic session.
+
+### Administrator credentials
+
+The original email/password sign-in screen is retained. Passwords are now
+verified server-side against a bcrypt-hashed allowlist, not against Supabase
+Auth. To create the first administrator, use a Bash shell with a hidden prompt:
+
+```bash
+read -rs -p "Administrator password (12+ characters): " PASSWORD; echo
+printf '%s' "$PASSWORD" | npm run --silent admin:hash -- admin@example.com
+unset PASSWORD
+```
+
+Copy the resulting `CLASSDUES_ADMINS_B64=...` line into `.env.local`.
+This is a base64url-encoded JSON map of email addresses to bcrypt hashes, not
+encrypted; treat it as confidential. To add or change an administrator while
+preserving existing accounts, set the current `CLASSDUES_ADMINS_B64` in the
+shell environment before invoking the command. Remove an email from the map
+and redeploy to revoke access. Changing an administrator's hash invalidates
+their existing signed session; sessions expire after eight hours. No public
+signups or password reset endpoint are exposed.
+
+For existing users, follow the private import instructions below; confirmed
+Supabase administrator bcrypt hashes can be retained if available, without
+asking for their plaintext passwords.
 
 ## Modules
 
@@ -57,7 +71,7 @@ Past transactions retain the author UUID for the audit trail.
 - **Contributions** records payments by campaign, including targets, expected
   amounts, student participation and collection history.
 - **Ledger** records income, opening balances, expenses and reversals. Optional
-  PDF, PNG and JPEG expense receipts are stored in a private bucket. Session balances
+  PDF, PNG and JPEG expense receipts are stored in Convex File Storage and retrieved through the protected Next.js route. Session balances
   are independent. For a carried balance, record an opening balance in the new session.
 - **Reports** includes ledger, monthly financial summary, expense breakdown,
   dues, arrears, advance payments, campaigns and student payment history with
@@ -66,65 +80,128 @@ Past transactions retain the author UUID for the audit trail.
   monthly rates, partial payments and fund-level expenditure controls.
 - **Shared class dashboard** is public and refreshes automatically every 15 seconds. It shows the active student roster, verified amount paid, amount outstanding, full-month completion count, payment progress bars and class-wide collection totals. It does not expose matriculation numbers, contact details or student access codes. Pending payments are displayed separately and do not count as collected until verified.
 - **Individual statement lookup** remains available at `/lookup`. It uses a matriculation number or student reference plus the personal access code, then shows only the matched student’s statement. Students can print the statement or save it as PDF through their browser.
-- **Administrator sign-in** is available at `/admin`. Supabase Auth verifies the email and password, and the `administrators` table allowlists accounts permitted to open the private dashboard. All financial mutations independently check administrator membership on the server and in PostgreSQL.
+- **Administrator sign-in** is available at `/admin`. A server-only hashed credential allowlist and signed, HTTP-only session cookie protect administrator access. Every private Convex function also requires the server credential.
 
-## Database migration
+## Backend design and security
 
-| Tables | Purpose |
-| --- | --- |
-| `administrators`, `settings` | Auth allowlist and class configuration |
-| `sessions`, `dues_rates`, `students` | Session membership and dated rate history |
-| `assessments`, `payments`, `allocations` | Dues amounts, payment status and month allocations |
-| `campaigns` | Contribution targets and deadlines |
-| `ledger`, `audit_log` | Append-only financial postings, reversing entries and administrator activity |
-| `lookup_limits` | Shared server-side attempt limits |
-| Supabase Storage | Private expense receipt files |
+- `convex/schema.ts`: tables and indexes; existing UUIDs remain external IDs,
+  with Convex document IDs used internally.
+- `convex/ledger.ts`: typed queries and transactional mutations. Validation,
+  role-gated access, idempotency, due allocation, double-reversal prevention,
+  balance checks, and audit entries happen in one mutation.
+- `convex/domain.ts`: dated rates and assessments, balances, student statements,
+  and public dashboard projections.
+- `lib/convex.ts`: server-only Convex client, bcrypt/password verification,
+  signed HTTP-only sessions and protected receipt access.
 
-The migrations remove direct data-table access from the public and authenticated
-roles, enable RLS, and grant access only to narrowly scoped functions. The public
-dashboard function returns class-wide progress fields but not student contact details,
-matriculation numbers or access-code hashes. Administrator functions verify
-membership. The student lookup function is available only to the server-side
-service role. Access codes are generated with cryptographically secure random
-bytes and stored as bcrypt hashes.
+Money remains integer kobo. Pending payments reserve monthly allocations but
+do not post cash. Corrections are append-only reversals. Dated rate changes
+preserve existing assessments. Student access codes are generated from secure
+random bytes and only their bcrypt hashes are retained. The public dashboard
+does not return matriculation numbers, contacts, student access codes, or
+private payment/ledger entries. Lookups and admin sign-in use a shared,
+transactional per-origin and per-identifier rate limiter; expired entries are
+pruned. Non-Vercel hosts use a conservative shared origin bucket unless a
+trusted IP source is configured. Receipts accept PDF, PNG and JPEG up to 3 MB.
+The server never sends the Convex storage URL to the browser. Unlinked uploads
+are cleaned up on handled failures; an interrupted upload may require owner
+cleanup.
 
-Money is stored as integer kobo. A database transaction lock serializes financial
-writes. Allocations, verification status, income entries and audit entries commit
-together. Expenses check the current ledger balance before posting. Corrections
-write a compensating entry. Monthly rate changes begin in the next month, or the
-first month of a future session, and preserve previously assessed allocations.
+The public Convex functions expose only aggregate progress and the existing
+public roster. All private Convex functions require a strong server-only service
+secret. Next.js independently validates the administrator's session before
+calling those functions. Never use that credential in the browser or reuse it
+as the session signing key.
 
-Expense receipt storage and PostgreSQL use separate transactions. An upload can
-finish before a rejected or interrupted financial write. A Supabase project owner
-can remove unreferenced receipts after checking `ledger.receipt`.
+## Existing Supabase data: migration/cutover
 
-## GitHub and Vercel
+**The code conversion does not automatically transfer existing cloud data.**
+Do not delete the original Supabase project or switch production URLs before
+reconciling all records. Restore an inactive source project first. Set up a
+fresh, empty Convex deployment, take a complete private source backup, and
+temporarily stop all writes to the original app during the final export.
 
-Create a GitHub repository from the extracted project directory and push the
-source. GitHub Actions runs the type check, PostgreSQL tests and production build.
-Import the repository in Vercel with the Next.js framework preset and Node.js 24.
-Add the four variables in `.env.example` for the environments you intend to
-deploy. Apply the migration and set the production Site URL in Supabase Auth.
-Use separate Supabase projects for production and previews if both environments
-will accept real sign-ins or write financial records.
+1. Export the rows read-only from Supabase as the database owner. The supplied
+   `migration/export.sql` collects the settings, sessions, rates, students
+   (including their current access-code hashes), assessments, campaigns,
+   payments, allocations, ordered ledger, audit history and approved admin
+   hashes. Use a protected directory outside this public repository.
+   Example with the source connection string already set in
+   `SUPABASE_DATABASE_URL`:
 
-Before launch, sign in with the provisioned admin and test a payment, an expense
-with a private receipt, a report export and a student lookup on the deployed URL.
-Use test records in a separate staging project for this check.
+   ```bash
+   umask 077
+   psql "$SUPABASE_DATABASE_URL" -XAt -v ON_ERROR_STOP=1 -f migration/export.sql > /private/classdues-backup.json
+   ```
 
-## Verification commands
+   Use the provider's recommended direct/session-pooler connection and TLS. The
+   export includes sensitive personal information and credential hashes.
+2. While connected to the **intended fresh Convex deployment**, set
+   `NEXT_PUBLIC_CONVEX_URL` and `CLASSDUES_SERVICE_SECRET` in `.env.local`.
+   If there are old expense receipts, also set the source
+   `SUPABASE_EXPORT_URL` and `SUPABASE_EXPORT_SERVICE_KEY` (server-side storage
+   service-role JWT). These are temporary migration credentials only.
+3. Prepare the import archive. This downloads any old private receipt files
+   directly from the source bucket, uploads them to the destination storage,
+   maps their new storage IDs onto ledger entries, validates core relations,
+   and exports row counts and the ledger net total.
+
+   ```bash
+   npm run prepare:import -- /private/classdues-backup.json /private/classdues-import.zip
+   ```
+
+   The script refuses to silently skip a receipt; failed preparation must be
+   investigated and retried. The archive and optional `.admins.env` file are
+   private. Copy the admin configuration line to the destination Next.js env.
+   Accounts missing a bcrypt hash need a new password before cutover. Existing
+   administrator sessions must sign in again.
+4. With the destination selected, verify it is empty, then import the snapshot
+   (production requires `--prod`; omit it to test on development):
+
+   ```bash
+   npx convex import /private/classdues-import.zip
+   ```
+
+   Do not use `--replace`, `--replace-all`, or `--append`. Use the same
+   destination for both the uploaded receipt files and the data import.
+5. Reconcile all table counts, ledger net in kobo, per-session balance,
+   pending/verified payments, a sample of student statements and receipt
+   downloads in the Convex dashboard and the app. Keep the Supabase backup
+   and original deployment until the verification has been signed off.
+   Activate the new deployment only after reconciliation. If anything differs,
+   retain the old setup and investigate before cutover.
+
+Expired rate limits and prior authentication sessions are intentionally not
+migrated. Prior financial actor IDs are preserved; new entries identify the
+admin by their normalized email. Existing UUIDs, references, kobo amounts,
+rates, access-code hashes, dates and history are retained. Convex stores
+receipt IDs instead of Supabase storage paths.
+
+## Production
+
+1. Deploy the Convex functions to the intended production deployment with
+   `npx convex deploy` (use a production deploy key in CI only).
+2. Configure `CLASSDUES_SERVICE_SECRET` on Convex production and all five
+   values in `.env.example` on the Next.js production host. Preview and
+   development should use separate Convex deployments and independent secrets.
+3. Build and deploy the existing Next.js app from the `classdues/` directory.
+   Never include private import files, old source credentials or hashes in
+   the public repository.
+
+## Verification
 
 ```bash
+npm ci
 npm run typecheck
 npm test
 npm run build
 ```
 
-The database suite runs the actual migrations in PostgreSQL through PGlite with
-minimal Supabase Auth and Storage schemas. It checks public dashboard access and
-data minimisation, registration of 100 students, ₦500 and ₦3,000 allocations,
-transaction deduplication and rollback, contribution
-verification, ₦10,000 expenditure, overspending, reversals and reconciliation,
-rate changes, session history, RLS and student lookup isolation and rate limiting.
-Hosted Auth, private Storage round trips and Vercel integration require a
-configured project and deployment.
+The regression suite uses convex-test with transaction limits enabled. It
+covers a 100-student roster, unauthorized calls, private lookups, rate limiting,
+pending/verified payments, multi-month allocations, duplicate references,
+receipt linkage, expense and fund limits, reversals, historical rates, public
+projection and audit history. Before production cutover, run a live Convex
+smoke test and reconcile the actual imported records.
+
+The root-level `ClassDues.zip` is the historical Supabase archive. Run the updated source in `classdues/` instead.

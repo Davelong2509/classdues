@@ -14,7 +14,7 @@ export function Login({ready}:{ready:boolean}) {
   const {register,handleSubmit,formState} = useForm<{email:string;password:string}>({resolver:zodResolver(loginSchema)});
   return <><PublicHeader/><main className="mx-auto max-w-md px-5 py-18"><section className="panel">
     <h1 className="mb-3 text-3xl">Administrator sign-in</h1>
-    {!ready && <p className="mb-4 rounded-lg bg-amber-100 p-3 text-sm text-amber-950">Connect this deployment to Supabase to enable administrator sign-in.</p>}
+    {!ready && <p className="mb-4 rounded-lg bg-amber-100 p-3 text-sm text-amber-950">Connect this deployment to Convex and configure an administrator to enable administrator sign-in.</p>}
     <form className="grid gap-4" onSubmit={handleSubmit(async input=>{
       setError('');
       const result = await signIn(input);

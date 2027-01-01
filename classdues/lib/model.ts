@@ -6,23 +6,22 @@ export type Campaign = {id:string; session_id:string; title:string; description:
 export type Payment = {id:string; student_id:string; campaign_id:string|null; reference:string; paid_on:string; amount:number; status:string};
 export type Allocation = {payment_id:string; student_id:string; month:string; amount:number};
 export type Entry = {id:string; session_id:string; payment_id:string|null; reverses:string|null; amount:number; category:string; title:string; detail:string|null; fund:string; payee:string|null; method:string|null; reference:string|null; receipt:string|null; occurred:string; running:number; actor:string};
-export type Snapshot = {today:string; settings:Settings; sessions:Session[]; students:Student[]; months:Month[]; campaigns:Campaign[]; payments:Payment[]; allocations:Allocation[]; ledger:Entry[]; audit:{id:number; action:string; actor:string; created_at:string; detail:{id:string; reason?:string}}[]};
-export type Statement = {name:string; matric:string; reference:string; session:string; today:string; rate:number; months:Month[]; history:{date:string; reference:string; amount:number; campaign:string|null; months:string[]}[]};
+export type Snapshot = {today:string; settings:Settings; sessions:Session[]; students:Student[]; months:Month[]; campaigns:Campaign[]; payments:Payment[]; allocations:Allocation[]; ledger:Entry[]; audit:{id:number; action:string; actor:string; created_at:string; detail:{id:string; reason?:string|null}}[]};
+export type Statement = {name:string; matric:string; reference:string; session:string; today:string; rate:number; months:Omit<Month,'student_id'>[]; history:{date:string; reference:string; amount:number; campaign:string|null; months:string[]}[]};
 
 const currency = new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN'});
 export const money = (kobo:number) => currency.format(kobo / 100);
 export const sum = <T,>(items:T[], value:(item:T)=>number) => items.reduce((total,item)=>total+value(item),0);
-export const dueBalance = (month:Month) => Math.max(0,month.expected-month.paid);
+export const dueBalance = (month:Pick<Month,'expected'|'paid'>) => Math.max(0,month.expected-month.paid);
 export const monthName = (day:string) => new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day));
-export function monthStatus(month:Month,today:string) {
+export function monthStatus(month:Omit<Month,'student_id'>,today:string) {
   if (!dueBalance(month)) return 'Paid';
   if (month.pending) return 'Pending verification';
   if (month.paid) return 'Partially paid';
   return month.month.slice(0,7)<today.slice(0,7) ? 'Overdue' : 'Unpaid';
 }
 
-export const expenseCategories = ['Class events','Academic activities','Welfare','Transportation','Printing and stationery','Emergency expenses','Administrative expenses','Other expenses'] as const;
-export const incomeCategories = ['Other income','Opening balance'] as const;
+export { expenseCategories, incomeCategories } from './categories';
 
 export type PublicStudentProgress = {
   id:string;
